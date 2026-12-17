@@ -26,6 +26,12 @@ jobs:
           cache: maven
 
       # Compila (con -Xlint:all, las advertencias rompen el build), valida .editorconfig y ejecuta las pruebas.
+      # En cada sistema se usa su wrapper: mvnw en Linux y mvnw.cmd en Windows, como indica el README.
       - name: Build y pruebas
-        shell: bash
+        if: runner.os != 'Windows'
         run: ./mvnw -B verify
+
+      - name: Build y pruebas (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: mvnw.cmd -B verify
