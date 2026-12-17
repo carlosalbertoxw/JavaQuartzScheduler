@@ -168,22 +168,29 @@ public class Main {
 
     /**
      * Registra un hook para detener el scheduler de forma ordenada cuando la JVM recibe
-     * una senal de terminacion (Ctrl+C, kill, parada del servicio, etc.): deja de disparar
-     * rutinas, avisa a las que estan en curso y espera a que terminen.
+     * una senal de terminacion (Ctrl+C, kill, parada del servicio, etc.).
      */
     private static void registerShutdownHook(Scheduler scheduler) {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try {
-                LOG.info("Deteniendo scheduler...");
-                scheduler.standby();
-                for (JobExecutionContext running : scheduler.getCurrentlyExecutingJobs()) {
-                    scheduler.interrupt(running.getFireInstanceId());
-                }
-                scheduler.shutdown(true);
-                LOG.info("Scheduler detenido correctamente.");
+                stop(scheduler);
             } catch (SchedulerException e) {
                 LOG.error("Error al detener el scheduler", e);
             }
         }, "jqs-shutdown"));
+    }
+
+    /**
+     * Detiene el scheduler de forma ordenada: deja de disparar rutinas, interrumpe las que estan
+     * en curso y espera a que terminen.
+     */
+    static void stop(Scheduler scheduler) throws SchedulerException {
+        LOG.info("Deteniendo scheduler...");
+        scheduler.standby();
+        for (JobExecutionContext running : scheduler.getCurrentlyExecutingJobs()) {
+            scheduler.interrupt(running.getFireInstanceId());
+        }
+        scheduler.shutdown(true);
+        LOG.info("Scheduler detenido correctamente.");
     }
 }

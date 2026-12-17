@@ -3,6 +3,7 @@ package com.carlosalbertoxw.jqs.config;
 import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -28,7 +29,7 @@ public final class RoutinesValidator {
     /** @return la lista de errores encontrados; vacia si la configuracion es valida */
     public List<String> validate(List<RoutineConfig> routines) {
         final List<String> errors = new ArrayList<>();
-        final Set<String> identities = new HashSet<>();
+        final Set<List<String>> identities = new HashSet<>();
 
         for (int i = 0; i < routines.size(); i++) {
             final RoutineConfig routine = routines.get(i);
@@ -46,7 +47,8 @@ public final class RoutinesValidator {
                 errors.add(prefix + ": 'group' es obligatorio.");
             }
 
-            if (!identities.add(routine.getGroup() + "/" + routine.getName())) {
+            // Par (group, name): concatenarlos confundiria "a/b"+"c" con "a"+"b/c".
+            if (!identities.add(Arrays.asList(routine.getGroup(), routine.getName()))) {
                 errors.add(prefix + ": ya existe otra rutina con el mismo group/name.");
             }
 

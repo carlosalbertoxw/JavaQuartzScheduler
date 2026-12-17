@@ -1,4 +1,7 @@
 # Finales de linea LF en el repositorio y al hacer checkout (igual en Windows y Linux),
-# coherente con end_of_line de .editorconfig. Los scripts .cmd necesitan CRLF.
+# coherente con end_of_line de .editorconfig.
 * text=auto eol=lf
-*.cmd text eol=crlf
+
+# Los scripts .cmd necesitan CRLF y se guardan tal cual, sin normalizar: asi el repositorio
+# tiene los mismos bytes que genera el Maven Wrapper (y Dependabot al actualizarlo).
+*.cmd -text

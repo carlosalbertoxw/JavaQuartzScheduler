@@ -48,6 +48,7 @@ class RoutineJobTest {
         when(jobDetail.getKey()).thenReturn(new JobKey("Job", "Tests"));
         when(context.getJobDetail()).thenReturn(jobDetail);
         when(context.getMergedJobDataMap()).thenReturn(dataMap);
+        when(context.getFireInstanceId()).thenReturn("fire-1");
     }
 
     private static RoutineJob jobFor(RoutineService service) {

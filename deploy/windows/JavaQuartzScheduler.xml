@@ -1,23 +1,40 @@
 <!--
-  Configuracion de WinSW (https://github.com/winsw/winsw) para ejecutar la aplicacion
+  Configuracion de WinSW 2.x (https://github.com/winsw/winsw) para ejecutar la aplicacion
   como servicio de Windows. Copia junto al jar el ejecutable de WinSW renombrado como
   JavaQuartzScheduler.exe y este archivo, y ejecuta: JavaQuartzScheduler.exe install
+  (ver README: carpeta de instalacion y permisos de logs/ y reports/).
 -->
 <service>
     <id>JavaQuartzScheduler</id>
     <name>JavaQuartzScheduler</name>
     <description>Rutinas programadas con Quartz Scheduler.</description>
 
+    <!-- java del PATH del sistema. Usa la ruta completa de java.exe si hay varias instalaciones
+         o si el PATH del sistema incluye carpetas que otros usuarios pueden modificar. -->
     <executable>java</executable>
     <arguments>-jar "%BASE%\JavaQuartzScheduler.jar"</arguments>
     <workingdirectory>%BASE%</workingdirectory>
     <startmode>Automatic</startmode>
 
+    <!-- Cuenta sin privilegios de administrador (por defecto WinSW usa LocalSystem) -->
+    <serviceaccount>
+        <domain>NT AUTHORITY</domain>
+        <user>LocalService</user>
+    </serviceaccount>
+
     <!-- Al detener el servicio WinSW envia Ctrl+C: el hook de apagado espera a las rutinas en curso -->
     <stoptimeout>30 sec</stoptimeout>
-    <onfailure action="restart" delay="10 sec"/>
 
-    <!-- La aplicacion ya escribe sus logs en logs/; aqui solo se guarda la salida del proceso -->
+    <!-- Reinicia a los 10 s y luego a los 60 s; si vuelve a fallar se queda detenido (por ejemplo,
+         con una configuracion invalida). El contador se reinicia tras un dia sin fallos. -->
+    <onfailure action="restart" delay="10 sec"/>
+    <onfailure action="restart" delay="60 sec"/>
+    <onfailure action="none"/>
+    <resetfailure>1 day</resetfailure>
+
+    <!-- La aplicacion ya escribe sus logs en logs/; aqui solo se guarda la salida del proceso,
+         en la misma carpeta, que es la unica (junto con reports/) en la que el servicio puede escribir. -->
+    <logpath>%BASE%\logs</logpath>
     <log mode="roll-by-size">
         <sizeThreshold>10240</sizeThreshold>
         <keepFiles>3</keepFiles>

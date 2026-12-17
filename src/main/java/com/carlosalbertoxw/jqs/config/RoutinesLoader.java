@@ -13,7 +13,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
  *
  * <pre>
  * routines:
- *   - name: RoutineJob
+ *   - name: Example
  *     service: Example
  *     cronExpression: "0 * * ? * *"
  * reports:

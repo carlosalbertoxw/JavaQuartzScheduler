@@ -1,12 +1,16 @@
 version: 2
 updates:
+  # Incluye el Maven Wrapper: Dependabot actualiza la versión de Maven y su distributionSha256Sum.
   - package-ecosystem: maven
     directory: /
     schedule:
       interval: monthly
+    # Parches y menores en un solo PR (se fusiona solo con el CI en verde); cada versión mayor
+    # llega en su propio PR para revisarla a mano.
     groups:
       maven:
         patterns: [ "*" ]
+        update-types: [ "minor", "patch" ]
 
   - package-ecosystem: github-actions
     directory: /
@@ -15,3 +19,4 @@ updates:
     groups:
       github-actions:
         patterns: [ "*" ]
+        update-types: [ "minor", "patch" ]

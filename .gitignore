@@ -1,14 +1,5 @@
-#Archivos
-*.orig
-
-#Carpetas
-nbproject/private/
-build/
-nbbuild/
-dist/
-nbdist/
+#Maven
 target/
-nbtarget/
 
 #Logs
 logs/
@@ -19,15 +10,11 @@ logs/
 .classpath
 .settings/
 .factorypath
-bin/
 
 #IntelliJ / VS Code
 .idea/
 *.iml
 .vscode/
-
-#Maven
-dependency-reduced-pom.xml
 
 #Reportes generados por DailyReport
 reports/

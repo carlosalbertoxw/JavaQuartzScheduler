@@ -73,6 +73,17 @@ class RoutinesValidatorTest {
     }
 
     @Test
+    @DisplayName("group/name se comparan como par, no como texto concatenado")
+    void identityComparesGroupAndNameSeparately() {
+        RoutineConfig first = validRoutine("c");
+        first.setGroup("a/b");
+        RoutineConfig second = validRoutine("b/c");
+        second.setGroup("a");
+
+        assertEquals(List.of(), validate(first, second));
+    }
+
+    @Test
     @DisplayName("Los campos obligatorios vacios se reportan todos juntos")
     void blankRequiredFieldsFail() {
         RoutineConfig routine = new RoutineConfig();

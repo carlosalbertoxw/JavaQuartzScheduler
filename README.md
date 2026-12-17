@@ -22,11 +22,14 @@ Ambos tienen la misma estructura, las mismas rutinas de ejemplo y el mismo compo
 - Los disparos perdidos (aplicación detenida) se ignoran: se espera al siguiente disparo programado.
 - **Apagado ordenado**: con `Ctrl+C` o al detener el servicio deja de disparar rutinas, interrumpe las que
   están en curso y espera a que terminen.
-- **Logs** en consola y en archivo con rotación diaria, en `logs/` junto al jar (también al correr como servicio).
-- Se puede ejecutar como servicio de Windows (WinSW) o de Linux (systemd).
-- Pruebas unitarias con JUnit 6 + Mockito.
-- CI en GitHub Actions (Linux y Windows) que compila, valida `.editorconfig` y prueba; Dependabot propone
-  actualizaciones mensuales.
+- **Logs** en consola y en archivo con rotación diaria, en `logs/` junto al jar (también al correr como servicio);
+  cada línea de una ejecución lleva la rutina y el identificador de esa ejecución, y al terminar se registra la
+  duración.
+- Se puede ejecutar como servicio de Windows (WinSW) o de Linux (systemd) con una cuenta sin privilegios, o en un
+  contenedor (`Dockerfile`).
+- Pruebas con JUnit 6 + Mockito, incluidas las que ejecutan rutinas con un scheduler real.
+- CI en GitHub Actions (Linux y Windows) que compila con `-Xlint:all`, valida `.editorconfig` y prueba; Dependabot
+  propone actualizaciones mensuales y las de parche o menores se fusionan solas con el CI en verde.
 
 ## Estructura
 
@@ -54,22 +57,27 @@ src/main/resources/
 ├── routines.yml                      # Rutinas y configuración de reportes por defecto
 ├── quartz.properties                 # Configuración del scheduler
 └── logback.xml                       # Configuración de logging
-src/test/                             # Pruebas unitarias (JUnit 6 + Mockito) y logback-test.xml
+src/test/                             # Pruebas (JUnit 6 + Mockito) y logback-test.xml
 deploy/
 ├── windows/JavaQuartzScheduler.xml   # Servicio de Windows con WinSW
 └── linux/javaquartzscheduler.service # Unidad de systemd
+docs/adr/                             # Decisiones de arquitectura
 .github/
 ├── workflows/build.yml               # CI: compilación, formato y pruebas en Linux y Windows
+├── workflows/dependabot-automerge.yml # Auto-merge de parches y menores de Dependabot
 └── dependabot.yml                    # Actualizaciones mensuales de Maven y GitHub Actions
 mvnw, mvnw.cmd, .mvn/                 # Maven Wrapper
+Dockerfile, .dockerignore             # Imagen para ejecutar en Linux
 LICENSE                               # Licencia MIT
 ```
 
 ## Requisitos
 
 - Java 25 o superior (el build lo verifica con `maven-enforcer-plugin`)
-- Maven no es necesario: el proyecto incluye Maven Wrapper (`mvnw` / `mvnw.cmd`), que descarga Maven 3.10.0
-  la primera vez.
+- Maven no es necesario: el proyecto incluye Maven Wrapper (`mvnw` / `mvnw.cmd`), que descarga Maven 3.10.2
+  la primera vez y verifica su SHA-256 (`distributionSha256Sum` en `.mvn/wrapper/maven-wrapper.properties`).
+  En Linux y macOS necesita `unzip`: sin él, `mvnw` descarga Maven en `.tar.gz` y la verificación falla, porque
+  el checksum es el del `.zip`.
 
 ## Compilación y pruebas
 
@@ -95,6 +103,19 @@ Solo las pruebas:
 | `RoutineJobTest`         | Ejecución del servicio, manejo de errores e interrupción por apagado.       |
 | `RoutineServicesTest`    | Registro de servicios por clave.                                            |
 | `ReportServicesTest`     | Generación de reportes y limpieza de los vencidos (con `Clock` fijo).       |
+| `SchedulerIntegrationTest` | Una rutina disparada corre su servicio con un scheduler real; el apagado ordenado la interrumpe sin error. |
+
+`javac` compila con `-Xlint:all` y cualquier advertencia rompe el build. El workflow `.github/workflows/build.yml`
+ejecuta `./mvnw -B verify` en Linux y Windows; sus dos jobs (`build (ubuntu-latest)` y `build (windows-latest)`)
+son checks obligatorios para fusionar en `master`.
+
+### Dependencias
+
+- Dependabot propone una vez al mes un PR con los parches y versiones menores (Maven, incluido el Maven Wrapper,
+  y GitHub Actions). `dependabot-automerge.yml` activa el auto-merge en esos PR, que se fusionan solos cuando el CI
+  está en verde; cada versión mayor llega en su propio PR para revisarla a mano.
+- Al actualizar Maven, Dependabot regenera `mvnw.cmd` con finales CRLF. Por eso `.gitattributes` guarda los
+  `.cmd` tal cual, sin normalizarlos a LF.
 
 ## Ejecución
 
@@ -242,38 +263,81 @@ Al ejecutar desde el IDE o con Maven (sin jar), `logs/` y `reports/` se crean en
 están excluidos del repositorio en `.gitignore`.
 
 Cada línea escrita durante una ejecución incluye la rutina que la generó (`%X{routine}` en el patrón, p. ej.
-`Reports.DailyReport`), útil cuando varias rutinas corren a la vez:
+`Reports.DailyReport`) y el identificador de esa ejecución (`%X{fireInstanceId}`), útil cuando varias rutinas
+corren a la vez o para seguir una ejecución concreta. Al terminar, `RoutineJob` registra la duración (también
+si la rutina falla o se interrumpe):
 
 ```
-2026-11-10 07:00:00 INFO  DailyReportService Reports.DailyReport - Reporte diario generado en ...
+2026-11-10 07:00:00 INFO  c.c.j.s.DailyReportService Reports.DailyReport 1797491006913 - Reporte diario generado en ...
+2026-11-10 07:00:00 INFO  c.c.j.j.RoutineJob Reports.DailyReport 1797491006913 - Rutina completada en 35 ms.
 ```
 
 ## Instalar como servicio
 
-La aplicación crea `logs/` y `reports/` junto al jar, así que el usuario del servicio necesita permiso de
-escritura en esa carpeta. Para cambiar las rutinas sin recompilar, copia también tu `routines.yml` junto al jar.
+El servicio corre con una cuenta sin privilegios de administrador, y la carpeta de instalación solo la pueden
+modificar los administradores. La aplicación escribe únicamente en `logs/` y `reports/`, junto al jar, así que
+solo esas dos carpetas dan permiso de escritura a la cuenta del servicio. Para cambiar las rutinas sin recompilar,
+copia también tu `routines.yml` junto al jar.
 
 ### Windows (WinSW)
 
-1. Copia a una carpeta (p. ej. `C:\Scheduler`) el jar, [`deploy/windows/JavaQuartzScheduler.xml`](deploy/windows/JavaQuartzScheduler.xml)
-   y el ejecutable de [WinSW](https://github.com/winsw/winsw/releases) renombrado como `JavaQuartzScheduler.exe`.
-2. Instala e inicia el servicio:
-   ```powershell
-   C:\Scheduler\JavaQuartzScheduler.exe install
-   C:\Scheduler\JavaQuartzScheduler.exe start
-   ```
+El servicio corre como `LocalService` (ver `<serviceaccount>` en
+[`deploy/windows/JavaQuartzScheduler.xml`](deploy/windows/JavaQuartzScheduler.xml)). Instálalo en `C:\Program Files`:
+una carpeta creada en la raíz de `C:` (por ejemplo `C:\Scheduler`) hereda permisos que dejan a cualquier usuario
+del equipo modificar el jar o la configuración.
 
-Al detener el servicio, WinSW envía `Ctrl+C` y espera hasta 30 segundos a que terminen las rutinas en curso.
+En una consola de PowerShell como administrador, con el ejecutable de [WinSW 2.x](https://github.com/winsw/winsw/releases)
+descargado (`WinSW-x64.exe`):
+
+```powershell
+$dir = "C:\Program Files\JavaQuartzScheduler"
+New-Item -ItemType Directory -Force $dir, "$dir\logs", "$dir\reports" | Out-Null
+Copy-Item target\JavaQuartzScheduler.jar, deploy\windows\JavaQuartzScheduler.xml $dir
+Copy-Item WinSW-x64.exe "$dir\JavaQuartzScheduler.exe"
+icacls "$dir\logs" /grant "*S-1-5-19:(OI)(CI)M"
+icacls "$dir\reports" /grant "*S-1-5-19:(OI)(CI)M"
+& "$dir\JavaQuartzScheduler.exe" install
+& "$dir\JavaQuartzScheduler.exe" start
+```
+
+- `*S-1-5-19` es el SID de `LocalService`; se usa el SID porque el nombre de la cuenta cambia según el idioma de
+  Windows.
+- Al detener el servicio, WinSW envía `Ctrl+C` y espera hasta 30 segundos a que terminen las rutinas en curso.
+- Si el proceso falla, WinSW lo reinicia a los 10 s y luego a los 60 s; si vuelve a fallar (por ejemplo, por una
+  configuración inválida), el servicio queda detenido. Los logs de WinSW también van a `logs/`.
 
 ### Linux (systemd)
 
-1. Crea el usuario `jqs` y copia el jar a `/opt/javaquartzscheduler`, con `jqs` como dueño de la carpeta.
-2. Copia [`deploy/linux/javaquartzscheduler.service`](deploy/linux/javaquartzscheduler.service) a `/etc/systemd/system/`.
-3. Habilita e inicia el servicio:
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now javaquartzscheduler
-   ```
+La unidad corre como el usuario `jqs`, no se reinicia si la configuración es inválida (código de salida `1`) y
+ve el sistema de archivos en solo lectura salvo `logs/` y `reports/`, que deben existir antes de arrancar:
+
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin jqs
+sudo mkdir -p /opt/javaquartzscheduler/logs /opt/javaquartzscheduler/reports
+sudo cp target/JavaQuartzScheduler.jar /opt/javaquartzscheduler/
+sudo chown jqs /opt/javaquartzscheduler/logs /opt/javaquartzscheduler/reports
+sudo cp deploy/linux/javaquartzscheduler.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now javaquartzscheduler
+```
+
+## Ejecutar en Docker
+
+El `Dockerfile` compila el jar en una etapa con el JDK y lo ejecuta con la imagen JRE de Eclipse Temurin, como el
+usuario sin privilegios `jqs`:
+
+```bash
+docker build -t javaquartzscheduler .
+docker run --rm --name scheduler javaquartzscheduler
+docker stop -t 30 scheduler
+```
+
+- Los logs se ven con `docker logs scheduler`. Dentro del contenedor también se escriben en `/app/logs`, y los
+  reportes en `/app/reports`; monta volúmenes en esas rutas si quieres conservarlos.
+- `docker stop` envía `SIGTERM`: el hook de apagado interrumpe las rutinas en curso y espera a que terminen. `-t 30`
+  les da hasta 30 s (por defecto Docker espera 10 s).
+- Para usar otras rutinas, monta tu archivo y pasa su ruta como argumento:
+  `docker run -v ./routines.yml:/config/routines.yml:ro javaquartzscheduler /config/routines.yml`.
 
 ## Importar en Eclipse
 
@@ -287,34 +351,10 @@ Para ejecutar, clic derecho sobre `Main.java` → *Run As → Java Application*.
 sobre el proyecto → *Run As → JUnit Test*. Los archivos específicos de Eclipse (`.project`, `.classpath`,
 `.settings/`) están excluidos del repositorio mediante `.gitignore`.
 
-## Historial de versiones
+## Decisiones de diseño
 
-### 3.1
-
-- Java 25, Maven 3.10.0 y dependencias actualizadas.
-- El jar ejecutable se llama `JavaQuartzScheduler.jar` (sin versión); los archivos de `deploy/` ya no cambian
-  entre versiones.
-- La rutina de ejemplo se llama `Example` (antes `RoutineJob`, igual que la clase del job).
-- Los logs incluyen la rutina en ejecución.
-- El build verifica las versiones de Maven/Java y el formato de `.editorconfig`; CI en Linux y Windows y
-  Dependabot.
-- Licencia MIT.
-
-### 3.0
-
-- Varias rutinas configurables en `routines.yml`, con zona horaria por rutina y validación al arrancar.
-- **Cambio incompatible:** el primer argumento ya no es una expresión cron sino la ruta del archivo de
-  configuración.
-- `Worker` se reemplaza por `RoutineJob` + `RoutineService`; nuevas rutinas de ejemplo `DailyReport` y
-  `ReportCleanup`, iguales a las de CSharpQuartzScheduler.
-- Sin solapamiento de ejecuciones, disparos perdidos ignorados y apagado ordenado con interrupción.
-- Corregido: con una expresión cron inválida el proceso quedaba colgado en lugar de terminar.
-- Logs junto al jar; ejemplos de servicio para WinSW y systemd.
-- Java 21, dependencias actualizadas, Maven Wrapper y CI en GitHub Actions.
-
-### 2.0
-
-- Una sola tarea (`Worker`) con cron por argumento, Java 17, SLF4J + Logback y pruebas con JUnit 5.
+Las decisiones de arquitectura (almacén en memoria, disparos perdidos, job genérico) están en
+[`docs/adr/`](docs/adr/).
 
 ## Licencia
 
